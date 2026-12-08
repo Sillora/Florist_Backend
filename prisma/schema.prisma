@@ -1,0 +1,430 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS (3 Role Sesuai Permintaan)
+// ============================================================
+enum UserRole {
+  OWNER
+  KURIR
+  CLIENT
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PENDING_OWNER
+  ARRANGING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  WALLET
+  QRIS
+  COD
+  BANK_TRANSFER
+}
+
+enum VehicleType {
+  MOTOR
+  MOBIL
+  SEPEDA
+}
+
+enum MemberTier {
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+// ============================================================
+// MULTI-TENANT CORE ENTITIES
+// ============================================================
+model Store {
+  id                      String   @id @default(uuid())
+  name                    String
+  slug                    String   @unique
+  address                 String
+  phone                   String?
+  lat                     Float?
+  lng                     Float?
+  is_open                 Boolean  @default(true)
+  bonus_threshold_minutes Int      @default(10)
+  bonus_amount            Int      @default(5000)
+  created_at              DateTime @default(now()) @map("created_at")
+
+  categories Category[]
+  products   Product[]
+  orders     Order[]
+  carts      Cart[]
+  posts      Post[] // Relasi ke Post
+
+  @@map("stores")
+}
+
+// ============================================================
+// USERS & PROFILES
+// ============================================================
+model User {
+  id            String   @id @default(uuid())
+  role          UserRole @default(CLIENT)
+  name          String
+  phone         String   @unique
+  email         String?  @unique
+  pin_hash      String?  @map("pin_hash")
+  password_hash String?  @map("password_hash")
+  avatar_url    String?  @map("avatar_url")
+  is_active     Boolean  @default(true) @map("is_active")
+  created_at    DateTime @default(now()) @map("created_at")
+  updated_at    DateTime @updatedAt @map("updated_at")
+
+  clientProfile  ClientProfile?
+  courierProfile CourierProfile?
+  addresses      Address[]
+  carts          Cart[]
+  posts          Post[] // Relasi ke Post
+
+  ordersAsClient  Order[] @relation("ClientOrders")
+  ordersAsCourier Order[] @relation("CourierOrders")
+
+  wallet       Wallet?
+  deviceTokens DeviceToken[]
+  orderEvents  OrderEvent[]
+  issues       Issue[]
+  ratingsGiven OrderRating[]
+
+  @@map("users")
+}
+
+model ClientProfile {
+  user_id     String     @id @map("user_id")
+  points      Int        @default(0)
+  member_tier MemberTier @default(SILVER) @map("member_tier")
+  user        User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("client_profiles")
+}
+
+model CourierProfile {
+  user_id      String      @id @map("user_id")
+  vehicle      VehicleType @default(MOTOR)
+  plate_number String?     @map("plate_number")
+  is_on_shift  Boolean     @default(false) @map("is_on_shift")
+  rating_avg   Float       @default(0) @map("rating_avg")
+  rating_count Int         @default(0) @map("rating_count")
+  on_time_pct  Float       @default(100.0) @map("on_time_pct")
+  updated_at   DateTime    @updatedAt @map("updated_at")
+  user         User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("courier_profiles")
+}
+
+model Address {
+  id              String   @id @default(uuid())
+  user_id         String   @map("user_id")
+  label           String   @default("Rumah")
+  recipient_name  String   @map("recipient_name")
+  recipient_phone String   @map("recipient_phone")
+  full_address    String   @map("full_address")
+  note            String?
+  lat             Float?
+  lng             Float?
+  is_default      Boolean  @default(false) @map("is_default")
+  created_at      DateTime @default(now()) @map("created_at")
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("addresses")
+}
+
+// ============================================================
+// FITUR POST (Sesuai Tutorial PDF - File 3)
+// ============================================================
+model Post {
+  id        String   @id @default(uuid())
+  title     String
+  content   String?
+  imageUrl  String?  @map("image_url") // Prisma TS: imageUrl | DB: image_url
+  publicId  String?  @map("public_id") // Prisma TS: publicId | DB: public_id
+  userId    String   @map("user_id") // Prisma TS: userId | DB: user_id
+  storeId   String?  @map("store_id") // Opsional: jika post terkait toko
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store Store? @relation(fields: [storeId], references: [id])
+
+  @@index([userId])
+  @@map("posts")
+}
+
+// ============================================================
+// CATALOG (Multi-Tenant Isolated)
+// ============================================================
+model Category {
+  id         String    @id @default(uuid())
+  store_id   String    @map("store_id")
+  slug       String
+  name       String
+  sort_order Int       @default(0) @map("sort_order")
+  store      Store     @relation(fields: [store_id], references: [id], onDelete: Cascade)
+  products   Product[]
+
+  @@unique([store_id, slug])
+  @@map("categories")
+}
+
+model Product {
+  id           String   @id @default(uuid())
+  store_id     String   @map("store_id")
+  category_id  String   @map("category_id")
+  sku          String
+  name         String
+  description  String?
+  icon         String?
+  image_url    String?  @map("image_url")
+  base_price   Int      @map("base_price")
+  rating_avg   Float    @default(0) @map("rating_avg")
+  rating_count Int      @default(0) @map("rating_count")
+  sold_count   Int      @default(0) @map("sold_count")
+  is_active    Boolean  @default(true) @map("is_active")
+  created_at   DateTime @default(now()) @map("created_at")
+  updated_at   DateTime @updatedAt @map("updated_at")
+
+  store      Store            @relation(fields: [store_id], references: [id], onDelete: Cascade)
+  category   Category         @relation(fields: [category_id], references: [id])
+  variants   ProductVariant[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([store_id, sku])
+  @@index([store_id, category_id, is_active])
+  @@index([store_id, sku])
+  @@map("products")
+}
+
+model ProductVariant {
+  id          String     @id @default(uuid())
+  product_id  String     @map("product_id")
+  name        String
+  price_delta Int        @default(0) @map("price_delta")
+  stock       Int?
+  sort_order  Int        @default(0) @map("sort_order")
+  is_active   Boolean    @default(true) @map("is_active")
+  product     Product    @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  cartItems   CartItem[]
+
+  @@unique([product_id, name])
+  @@map("product_variants")
+}
+
+// ============================================================
+// CART SYSTEM
+// ============================================================
+model Cart {
+  id         String     @id @default(uuid())
+  user_id    String     @map("user_id")
+  store_id   String     @map("store_id")
+  updated_at DateTime   @updatedAt @map("updated_at")
+  user       User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  store      Store      @relation(fields: [store_id], references: [id], onDelete: Cascade)
+  items      CartItem[]
+
+  @@unique([user_id, store_id])
+  @@map("carts")
+}
+
+model CartItem {
+  id         String   @id @default(uuid())
+  cart_id    String   @map("cart_id")
+  product_id String   @map("product_id")
+  variant_id String   @map("variant_id")
+  qty        Int
+  added_at   DateTime @default(now()) @map("added_at")
+
+  cart    Cart           @relation(fields: [cart_id], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [product_id], references: [id])
+  variant ProductVariant @relation(fields: [variant_id], references: [id])
+
+  @@unique([cart_id, product_id, variant_id])
+  @@map("cart_items")
+}
+
+// ============================================================
+// ORDER SYSTEM (Core Business Logic)
+// ============================================================
+model Order {
+  id         String  @id @default(uuid())
+  store_id   String  @map("store_id")
+  order_no   String  @unique @map("order_no")
+  client_id  String  @map("client_id")
+  courier_id String? @map("courier_id")
+
+  status OrderStatus @default(PENDING_PAYMENT)
+
+  recipient_name    String   @map("recipient_name")
+  recipient_phone   String   @map("recipient_phone")
+  recipient_address String   @map("recipient_address")
+  address_note      String?  @map("address_note")
+  schedule_slot     DateTime @map("schedule_slot")
+  card_message      String?  @map("card_message")
+
+  subtotal      Int
+  shipping_fee  Int @default(0) @map("shipping_fee")
+  courier_bonus Int @default(0) @map("courier_bonus")
+  total         Int
+
+  payment_method PaymentMethod @map("payment_method")
+  payment_status String        @default("unpaid") @map("payment_status")
+  points_awarded Int           @default(0) @map("points_awarded")
+
+  handover_code  String? @map("handover_code")
+  distance_km    Float?  @map("distance_km")
+  receiver_name  String? @map("receiver_name")
+  pod_photo_path String? @map("pod_photo_path")
+  pod_note       String? @map("pod_note")
+  cancel_reason  String? @map("cancel_reason")
+
+  ref_photo_path    String? @map("ref_photo_path")
+  result_photo_path String? @map("result_photo_path")
+
+  created_at   DateTime  @default(now()) @map("created_at")
+  paid_at      DateTime? @map("paid_at")
+  confirmed_at DateTime? @map("confirmed_at")
+  arranged_at  DateTime? @map("arranged_at")
+  ready_at     DateTime? @map("ready_at")
+  picked_at    DateTime? @map("picked_at")
+  delivered_at DateTime? @map("delivered_at")
+  cancelled_at DateTime? @map("cancelled_at")
+
+  store   Store @relation(fields: [store_id], references: [id])
+  client  User  @relation("ClientOrders", fields: [client_id], references: [id])
+  courier User? @relation("CourierOrders", fields: [courier_id], references: [id])
+
+  items    OrderItem[]
+  events   OrderEvent[]
+  rating   OrderRating?
+  issue    Issue?
+  walletTx WalletTransaction?
+
+  @@index([store_id, status, created_at(sort: Desc)])
+  @@index([client_id, status, created_at(sort: Desc)])
+  @@index([courier_id, status])
+  @@index([handover_code], map: "idx_orders_handover_active")
+  @@map("orders")
+}
+
+model OrderItem {
+  id           BigInt  @id @default(autoincrement())
+  order_id     String  @map("order_id")
+  product_id   String? @map("product_id")
+  product_name String  @map("product_name")
+  variant_name String  @map("variant_name")
+  unit_price   Int     @map("unit_price")
+  qty          Int
+  line_total   Int     @map("line_total")
+
+  order   Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [product_id], references: [id])
+
+  @@index([order_id])
+  @@map("order_items")
+}
+
+model OrderEvent {
+  id         BigInt   @id @default(autoincrement())
+  order_id   String   @map("order_id")
+  actor_id   String?  @map("actor_id")
+  event      String
+  payload    Json?
+  created_at DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actor_id], references: [id])
+
+  @@index([order_id, created_at])
+  @@map("order_events")
+}
+
+// ============================================================
+// WALLET & FINANCIAL
+// ============================================================
+model Wallet {
+  id           String              @id @default(uuid())
+  user_id      String              @unique @map("user_id")
+  balance      Int                 @default(0)
+  updated_at   DateTime            @updatedAt @map("updated_at")
+  user         User                @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+
+  @@map("wallets")
+}
+
+model WalletTransaction {
+  id            BigInt   @id @default(autoincrement())
+  wallet_id     String   @map("wallet_id")
+  order_id      String?  @unique @map("order_id")
+  direction     String
+  kind          String
+  amount        Int
+  balance_after Int      @map("balance_after")
+  description   String
+  created_at    DateTime @default(now()) @map("created_at")
+
+  wallet Wallet @relation(fields: [wallet_id], references: [id], onDelete: Cascade)
+  order  Order? @relation(fields: [order_id], references: [id])
+
+  @@index([wallet_id, created_at(sort: Desc)])
+  @@map("wallet_transactions")
+}
+
+// ============================================================
+// RATINGS, ISSUES & DEVICES
+// ============================================================
+model OrderRating {
+  id         BigInt   @id @default(autoincrement())
+  order_id   String   @unique @map("order_id")
+  client_id  String   @map("client_id")
+  stars      Int
+  comment    String?
+  created_at DateTime @default(now()) @map("created_at")
+
+  order  Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  client User  @relation(fields: [client_id], references: [id])
+
+  @@map("order_ratings")
+}
+
+model Issue {
+  id          BigInt    @id @default(autoincrement())
+  order_id    String    @unique @map("order_id")
+  reported_by String    @map("reported_by")
+  type        String
+  note        String?
+  resolved_at DateTime? @map("resolved_at")
+  created_at  DateTime  @default(now()) @map("created_at")
+
+  order    Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  reporter User  @relation(fields: [reported_by], references: [id])
+
+  @@map("issues")
+}
+
+model DeviceToken {
+  id         BigInt   @id @default(autoincrement())
+  user_id    String   @map("user_id")
+  token      String   @unique
+  platform   String?
+  created_at DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("device_tokens")
+}
