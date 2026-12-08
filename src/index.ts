@@ -19,9 +19,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors({
-  origin: '*', // Izinkan semua origin (localhost, IP LAN, dll) saat development
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], // Izinkan semua method
-  allowedHeaders: ['Content-Type', 'Authorization'], // Izinkan header JSON & Token
+  origin: '*', 
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], 
+  allowedHeaders: ['Content-Type', 'Authorization'], 
   credentials: true,
 }));
 app.use(express.json());
@@ -54,6 +54,15 @@ app.use('/api/v1/users', userRoutes);
 
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`🚀 BLOOMMANAGE API running on http://localhost:${PORT}`);
-});
+// ==========================================
+// PERBAIKAN UNTUK VERCEL:
+// Hanya jalankan listen jika BUKAN di production (lokal)
+// ==========================================
+// if (process.env.NODE_ENV !== 'production') {
+//   app.listen(PORT, () => {
+//     console.log(`🚀 BLOOMMANAGE API running on http://localhost:${PORT}`);
+//   });
+// }
+
+// WAJIB: Ekspor app agar Vercel bisa membacanya sebagai Serverless Function
+export default app;
