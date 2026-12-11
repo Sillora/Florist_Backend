@@ -2,9 +2,8 @@
   "version": 2,
   "builds": [
     {
-      "src": "package.json",
-      "use": "@vercel/node",
-      "config": { "command": "npm run build" }
+      "src": "dist/index.js",
+      "use": "@vercel/node"
     }
   ],
   "routes": [
