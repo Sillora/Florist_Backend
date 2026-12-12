@@ -17,7 +17,9 @@ const getStoreId = async (): Promise<string> => {
 function normalizeBody(body: any) {
   const b: any = { ...body };
 
-  // String angka → number
+  // ============================================================
+  // 1. String angka → number
+  // ============================================================
   for (const key of ['basePrice', 'base_price', 'price', 'stock']) {
     if (b[key] !== undefined && b[key] !== '') {
       const n = Number(b[key]);
@@ -27,22 +29,61 @@ function normalizeBody(body: any) {
     }
   }
 
-  // String boolean → boolean
+  // ============================================================
+  // 2. String boolean → boolean
+  // ============================================================
   for (const key of ['isActive', 'is_active']) {
     if (b[key] !== undefined) b[key] = b[key] === true || b[key] === 'true';
   }
 
-  // variants: string JSON → array
+  // ============================================================
+  // 3. variants: string JSON → array
+  // ============================================================
   if (typeof b.variants === 'string') {
     try { b.variants = JSON.parse(b.variants); } catch { delete b.variants; }
   }
 
-  // Samakan alias camelCase → snake_case (service pakai snake_case)
-  if (b.basePrice !== undefined && b.base_price === undefined) b.base_price = b.basePrice;
-  if (b.categorySlug !== undefined && b.category_slug === undefined) b.category_slug = b.categorySlug;
-  if (b.storeId !== undefined && b.store_id === undefined) b.store_id = b.storeId;
+  // ============================================================
+  // 4. Samakan alias ke snake_case (service pakai snake_case)
+  // ============================================================
 
-  // Default varian bila tidak dikirim (form Flutter hanya kirim stock)
+  // 🔧 FIX UTAMA: price → base_price
+  // Flutter form hanya mengirim `price`, sedangkan schema Zod
+  // membutuhkan `base_price` atau `basePrice`. Tanpa alias ini,
+  // refine 'Harga wajib diisi' selalu gagal → 400 Bad Request.
+  if (
+    b.price !== undefined &&
+    b.base_price === undefined &&
+    b.basePrice === undefined
+  ) {
+    b.base_price = b.price;
+  }
+
+  // camelCase → snake_case
+  if (b.basePrice !== undefined && b.base_price === undefined) {
+    b.base_price = b.basePrice;
+  }
+
+  // Kategori: terima beberapa variasi nama field
+  if (b.catSlug !== undefined && b.category_slug === undefined) {
+    b.category_slug = b.catSlug;
+  }
+  if (b.cat_slug !== undefined && b.category_slug === undefined) {
+    b.category_slug = b.cat_slug;
+  }
+  if (b.categorySlug !== undefined && b.category_slug === undefined) {
+    b.category_slug = b.categorySlug;
+  }
+
+  // Store
+  if (b.storeId !== undefined && b.store_id === undefined) {
+    b.store_id = b.storeId;
+  }
+
+  // ============================================================
+  // 5. Default varian bila tidak dikirim
+  //    (form Flutter hanya kirim stock, bukan variants)
+  // ============================================================
   if (!b.variants && b.stock !== undefined) {
     b.variants = [{ name: 'Standar', priceDelta: 0, stock: b.stock }];
   }
@@ -77,7 +118,10 @@ export const createProduct = async (req: Request, res: Response, next: NextFunct
       return res.status(400).json({
         success: false,
         message: 'Validasi gagal',
-        errors: parsed.error.issues.map(i => ({ field: i.path.join('.'), message: i.message })),
+        errors: parsed.error.issues.map(i => ({
+          field: i.path.join('.'),
+          message: i.message,
+        })),
       });
     }
 
@@ -96,7 +140,10 @@ export const updateProduct = async (req: Request, res: Response, next: NextFunct
       return res.status(400).json({
         success: false,
         message: 'Validasi gagal',
-        errors: parsed.error.issues.map(i => ({ field: i.path.join('.'), message: i.message })),
+        errors: parsed.error.issues.map(i => ({
+          field: i.path.join('.'),
+          message: i.message,
+        })),
       });
     }
 
